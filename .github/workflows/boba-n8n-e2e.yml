@@ -15,8 +15,10 @@
 # - actions/checkout in place of useblacksmith/checkout (a Blacksmith-runner step).
 # - Currents (OIDC, record key) and the retry-attempt spec filter are left out:
 #   fork PRs skip Currents, and every dispatch is a first attempt.
-# - One added setup line: the testcontainers helper images are pulled before the
-#   Boba step, so copies do not each pull them from Docker Hub.
+# - Two added setup lines: the testcontainers helper images are pulled before the
+#   Boba step, so copies do not each pull them from Docker Hub; and
+#   BUILDX_BAKE_ENTITLEMENTS_FS=0 so this runner's buildx lets their bake write
+#   the image tarballs.
 # Tests, assertions, retries (2 on CI), workers (--workers=1, as their CI passes)
 # and timeouts are theirs, unchanged.
 name: 'E2E sqlite no-secrets (Boba benchmark)'
@@ -42,6 +44,10 @@ env:
   PLAYWRIGHT_WORKERS: '1'
   TEST_IMAGE_N8N: 'n8nio/n8n:local'
   N8N_SKIP_LICENSES: 'true'
+  # Added: this runner's buildx (v0.39.0) refuses a bake that writes the image
+  # tarballs to /tmp/n8n-images unless filesystem entitlements are allowed.
+  # Their Blacksmith builder does not ask. This is the switch buildx's error names.
+  BUILDX_BAKE_ENTITLEMENTS_FS: '0'
 
 jobs:
   e2e:
