@@ -1,0 +1,144 @@
+# Benchmark copy of the `e2e` job in n8n-io/n8n's ci-pull-requests.yml, in the
+# mode it runs for pull requests from forks (no secrets):
+#   pnpm --filter=n8n-playwright test:container:sqlite:e2e --grep-invert=@licensed --workers=1 <shard specs>
+# at 1b13f46d5a5b3342b6b847b5b3f67b15f4c3d719 (master, 14 Dec 2026; their nightly
+# "Test: E2E on -pc image" run 49197540215 ran the sqlite:e2e project green on it).
+#
+# What differs from their job (test-e2e-reusable.yml, test-mode docker-artifact):
+# - One job on coldtea-boba instead of prepare-docker + e2e-matrix + 20 shards on
+#   blacksmith-2vcpu-bmi-n8n. The image is built here by their own
+#   load-n8n-docker action (it builds when the SHA's image is not cached).
+# - The spec list comes from their own distribute-tests.mjs with the fork-PR
+#   arguments (--orchestrate --project=sqlite:e2e --grep-invert=@licensed), as one
+#   shard and without --impact, so the full fork scope runs. It drops the same
+#   quarantined spec their shards drop.
+# - actions/checkout in place of useblacksmith/checkout (a Blacksmith-runner step).
+# - Currents (OIDC, record key) and the retry-attempt spec filter are left out:
+#   fork PRs skip Currents, and every dispatch is a first attempt.
+# - One added setup line: the testcontainers helper images are pulled before the
+#   Boba step, so copies do not each pull them from Docker Hub.
+# Tests, assertions, retries (2 on CI), workers (--workers=1, as their CI passes)
+# and timeouts are theirs, unchanged.
+name: 'E2E sqlite no-secrets (Boba benchmark)'
+
+on:
+  workflow_dispatch:
+    inputs:
+      turbo:
+        description: Run on Boba Turbo (true) or Standard (false)
+        type: boolean
+        default: false
+
+concurrency:
+  group: boba-n8n-e2e
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # As test-e2e-reusable.yml sets them. Its NODE_OPTIONS is only set for a runner
+  # label containing '2vcpu', so it is empty here.
+  PLAYWRIGHT_WORKERS: '1'
+  TEST_IMAGE_N8N: 'n8nio/n8n:local'
+  N8N_SKIP_LICENSES: 'true'
+
+jobs:
+  e2e:
+    name: E2E (sqlite, no secrets)
+    runs-on: coldtea-boba
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      # Read-only: what the machine has before any step runs.
+      - name: Machine state
+        run: |
+          echo "uptime: $(cut -d' ' -f1 /proc/uptime) s; date: $(date -u +%FT%TZ); nproc: $(nproc)"
+          free -m | sed -n 2p
+          df -h / "$GITHUB_WORKSPACE" | tail -n +2
+          docker info --format 'docker {{.ServerVersion}}, storage {{.Driver}}, cgroup v{{.CgroupVersion}}, security {{.SecurityOptions}}'
+          echo "images: $(docker images -q | wc -l); containers: $(docker ps -aq | wc -l)"
+
+      - name: Setup Environment
+        uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: pnpm --filter=n8n-playwright build:host-deps
+
+      - name: Install Browsers
+        run: |
+          if [ "$(cat /opt/playwright-browsers/.playwright-version 2>/dev/null)" = "$(cat packages/quality/testing/playwright/.playwright-version)" ]; then
+            echo "PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers" >> "$GITHUB_ENV"
+          else
+            echo "PLAYWRIGHT_BROWSERS_PATH=$GITHUB_WORKSPACE/packages/quality/testing/playwright/.playwright-browsers" >> "$GITHUB_ENV"
+            pnpm turbo run install-browsers --filter=n8n-playwright
+          fi
+
+      - name: Load n8n image from cache
+        uses: ./.github/actions/load-n8n-docker
+        with:
+          build-variant: standard
+
+      # Their e2e-matrix step for fork PRs, as one shard and without --impact.
+      - name: Generate spec list
+        id: specs
+        working-directory: packages/quality/testing/playwright
+        env:
+          PLAYWRIGHT_GREP_INVERT: '@licensed'
+          PLAYWRIGHT_PROJECT: 'sqlite:e2e'
+        run: |
+          MATRIX=$(node scripts/distribute-tests.mjs --matrix 1 --orchestrate "--project=$PLAYWRIGHT_PROJECT")
+          SPECS=$(node -e 'const m = JSON.parse(process.argv[1]); if (m.length !== 1 || m[0].skip) process.exit(1); process.stdout.write(m[0].specs)' "$MATRIX")
+          IMAGES=$(node -e 'process.stdout.write(JSON.parse(process.argv[1])[0].images)' "$MATRIX")
+          echo "spec files: $(echo "$SPECS" | wc -w); images: $IMAGES"
+          echo "specs=$SPECS" >> "$GITHUB_OUTPUT"
+          echo "images=$IMAGES" >> "$GITHUB_OUTPUT"
+
+      - name: Pre-pull Test Container Images
+        run: pnpm --filter n8n-containers exec tsx pull-test-images.ts ${{ steps.specs.outputs.images }} || true
+
+      # Added: every Playwright worker starts the testcontainers reaper (and the
+      # port forwarder when a spec exposes host ports). Pull them once here.
+      - name: Pre-pull testcontainers helper images
+        working-directory: packages/quality/environments/containers
+        run: |
+          TC_DIR=$(dirname "$(node -p "require.resolve('testcontainers/package.json')")")
+          IMAGES=$(grep -rhoE 'testcontainers/(ryuk|sshd):[0-9.]+' "$TC_DIR/build" | sort -u)
+          echo "helper images: $IMAGES"
+          for image in $IMAGES; do docker pull --quiet "$image" || echo "::warning::could not pull $image"; done
+
+      - name: Run Tests
+        uses: coldteadotai/boba@v1
+        with:
+          working-directory: packages/quality/testing/playwright
+          config: packages/quality/testing/playwright/playwright.config.ts
+          project: sqlite:e2e
+          playwright-args: --grep-invert=@licensed --workers=1 ${{ steps.specs.outputs.specs }}
+          turbo: ${{ inputs.turbo }}
+        env:
+          PLAYWRIGHT_A11Y_REPORT: '1'
+
+      - name: Upload Shard Artifacts
+        if: always()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: e2e-boba
+          path: |
+            packages/quality/*/test-results*
+            packages/quality/*/playwright-report/
+            packages/quality/*/*/test-results*
+            packages/quality/*/*/playwright-report/
+          retention-days: 1
+          if-no-files-found: ignore
+
+      - name: Upload Accessibility Report
+        if: failure()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: e2e-boba-a11y-report
+          path: packages/quality/testing/playwright/a11y-report/
+          retention-days: 7
+          if-no-files-found: ignore
