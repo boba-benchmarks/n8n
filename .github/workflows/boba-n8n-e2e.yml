@@ -117,7 +117,7 @@ jobs:
           for image in $IMAGES; do docker pull --quiet "$image" || echo "::warning::could not pull $image"; done
 
       - name: Run Tests
-        uses: coldteadotai/boba@v1
+        uses: ./.github/actions/boba-873
         with:
           working-directory: packages/quality/testing/playwright
           config: packages/quality/testing/playwright/playwright.config.ts
