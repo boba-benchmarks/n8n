@@ -122,7 +122,7 @@ jobs:
           working-directory: packages/quality/testing/playwright
           config: packages/quality/testing/playwright/playwright.config.ts
           project: sqlite:e2e
-          playwright-args: --grep-invert=@licensed --workers=1 ${{ steps.specs.outputs.specs }}
+          playwright-args: --grep-invert=@licensed --workers=2 ${{ steps.specs.outputs.specs }}
           turbo: ${{ inputs.turbo }}
         env:
           PLAYWRIGHT_A11Y_REPORT: '1'
