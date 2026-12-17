@@ -122,7 +122,7 @@ jobs:
           for image in $IMAGES; do docker pull --quiet "$image" || echo "::warning::could not pull $image"; done
 
       - name: Run Tests
-        uses: coldteadotai/boba@v1
+        uses: coldteadotai/boba@16532952b4d0ecd40a5cc80cdbddcc33dacc6777 # v1.5.0 candidate
         with:
           working-directory: packages/quality/testing/playwright
           config: packages/quality/testing/playwright/playwright.config.ts
