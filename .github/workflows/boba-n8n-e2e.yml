@@ -50,13 +50,13 @@ env:
 
 jobs:
   e2e:
-    name: E2E sqlite (no secrets) shard ${{ matrix.shard }}/4
+    name: E2E sqlite (no secrets) shard ${{ matrix.shard }}/8
     runs-on: coldtea-boba-2vcpu
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,8 +101,8 @@ jobs:
           PLAYWRIGHT_PROJECT: 'sqlite:e2e'
           SHARD: ${{ matrix.shard }}
         run: |
-          MATRIX=$(node scripts/distribute-tests.mjs --matrix 4 --orchestrate "--project=$PLAYWRIGHT_PROJECT")
-          SPECS=$(node -e 'const m = JSON.parse(process.argv[1]); const r = m[Number(process.argv[2]) - 1]; if (m.length !== 4 || !r || r.skip) process.exit(1); process.stdout.write(r.specs)' "$MATRIX" "$SHARD")
+          MATRIX=$(node scripts/distribute-tests.mjs --matrix 8 --orchestrate "--project=$PLAYWRIGHT_PROJECT")
+          SPECS=$(node -e 'const m = JSON.parse(process.argv[1]); const r = m[Number(process.argv[2]) - 1]; if (m.length !== 8 || !r || r.skip) process.exit(1); process.stdout.write(r.specs)' "$MATRIX" "$SHARD")
           IMAGES=$(node -e 'process.stdout.write(JSON.parse(process.argv[1])[Number(process.argv[2]) - 1].images)' "$MATRIX" "$SHARD")
           echo "spec files: $(echo "$SPECS" | wc -w); images: $IMAGES"
           echo "specs=$SPECS" >> "$GITHUB_OUTPUT"
