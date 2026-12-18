@@ -50,7 +50,7 @@ env:
 
 jobs:
   e2e:
-    name: E2E (sqlite, no secrets) shard ${{ matrix.shard }}/4
+    name: E2E sqlite (no secrets) shard ${{ matrix.shard }}/4
     runs-on: coldtea-boba-2vcpu
     timeout-minutes: 60
     strategy:
