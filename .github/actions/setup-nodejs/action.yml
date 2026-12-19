@@ -156,7 +156,8 @@ runs:
         # cache. Its post step would save an empty store, and cache keys are
         # write-once — so if it lost the race to a real installer, every other
         # job on that key would restore nothing and silently re-download.
-        cache: ${{ inputs.install-command != '' && 'pnpm' || '' }}
+        # Boba: the saved machine already holds the pnpm store, so no cache archive is unpacked here.
+        cache: ''
         cache-dependency-path: ${{ inputs.cache-dependency-path }}
 
     # Fail fast if setup-node silently fell through to the runner's baked-in
